@@ -1,6 +1,6 @@
 <?php
 
-namespace sizeg\jwt;
+namespace issbox\jwt;
 
 use Lcobucci\JWT\Encoding\CannotDecodeContent;
 use Lcobucci\JWT\Token as TokenInterface;
@@ -19,7 +19,7 @@ use yii\filters\auth\AuthMethod;
  * {
  *     return [
  *         'bearerAuth' => [
- *             'class' => \sizeg\jwt\JwtHttpBearerAuth::class,
+ *             'class' => \issbox\jwt\JwtHttpBearerAuth::class,
  *         ],
  *     ];
  * }
