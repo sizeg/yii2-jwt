@@ -1,6 +1,6 @@
 <?php
 
-namespace sizeg\jwt;
+namespace issbox\jwt;
 
 use BadMethodCallException;
 use Error;
