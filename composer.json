@@ -1,5 +1,5 @@
 {
-    "name": "sizeg/yii2-jwt",
+    "name": "issbox/yii2-jwt",
     "description": "JWT based on Icobucci",
 	"type": "yii2-extension",
 	"keywords": ["yii2", "yii 2", "jwt"],
@@ -19,12 +19,12 @@
     },
     "autoload": {
         "psr-4": {
-            "sizeg\\jwt\\": "src"
+            "issbox\\jwt\\": "src"
         }
     },
 	"autoload-dev": {
         "psr-4": {
-            "sizeg\\jwt\\tests\\": "tests/"
+            "issbox\\jwt\\tests\\": "tests/"
         }
     },
     "repositories": [
