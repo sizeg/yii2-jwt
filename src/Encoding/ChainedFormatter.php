@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace sizeg\jwt\Encoding;
+namespace issbox\jwt\Encoding;
 
 use Lcobucci\JWT\ClaimsFormatter as ClaimsFormatterInterface;
 use Lcobucci\JWT\Encoding\ChainedFormatter as JwtEncodingChainedFormatter;
-use sizeg\jwt\ForwardCall;
+use issbox\jwt\ForwardCall;
 use yii\base\Component;
 use yii\di\Instance;
 
