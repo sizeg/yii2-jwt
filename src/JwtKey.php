@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace sizeg\jwt;
+namespace issbox\jwt;
 
 interface JwtKey
 {
