@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace sizeg\jwt;
+namespace issbox\jwt;
 
 use BadMethodCallException;
 use Closure;
@@ -26,7 +26,7 @@ use Lcobucci\JWT\Token\UnsupportedHeaderFound;
 use Lcobucci\JWT\Validation\Constraint as ConstraintInterface;
 use Lcobucci\JWT\Validation\Validator;
 use Lcobucci\JWT\Validator as ValidatorInterface;
-use sizeg\jwt\Encoding\ChainedFormatter;
+use issbox\jwt\Encoding\ChainedFormatter;
 use yii\base\Component;
 use yii\di\Instance;
 
@@ -148,7 +148,7 @@ final class Jwt extends Component implements JwtSigner, JwtKey
 
             default:
                 throw new BadMethodCallException(
-                    'This \sizeg\jwt\Jwt::$signerKey value "' . $signerKey . '" is not supported.'
+                    'This \issbox\jwt\Jwt::$signerKey value "' . $signerKey . '" is not supported.'
                 );
         }
 
