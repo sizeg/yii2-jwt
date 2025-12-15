@@ -47,6 +47,9 @@ class JwtValidationData extends Component
             if ($this->currentTime !== null) {
                 $this->validationData->setCurrentTime($this->currentTime);
             }
+            if ($this->leeway > 0) {
+                $this->validationData->setLeeway($this->leeway);
+            }
         }
         return $this->validationData;
     }

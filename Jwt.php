@@ -12,7 +12,6 @@ use Lcobucci\JWT\Parsing\Encoder;
 use Lcobucci\JWT\Signer;
 use Lcobucci\JWT\Signer\Key;
 use Lcobucci\JWT\Signer\Key\InMemory;
-use Lcobucci\JWT\Signer\Key\LocalFileReference;
 use Lcobucci\JWT\Token;
 use Lcobucci\JWT\Validation\Constraint\IdentifiedBy;
 use Lcobucci\JWT\Validation\Constraint\IssuedBy;
@@ -81,7 +80,7 @@ class Jwt extends Component
             } elseif (is_string($keyContent) && (strpos($keyContent, 'file://') === 0 || file_exists($keyContent))) {
                 // File-based key
                 $filePath = str_replace('file://', '', $keyContent);
-                $key = LocalFileReference::file($filePath);
+                $key = InMemory::file($filePath);
             } else {
                 // Plain text key
                 $key = InMemory::plainText((string) $keyContent);
@@ -155,10 +154,10 @@ class Jwt extends Component
             return $content;
         }
 
-        // In 4.x, Key is an interface, use InMemory or LocalFileReference
+        // In 4.x, Key is an interface, use InMemory
         if (is_string($content) && (strpos($content, 'file://') === 0 || file_exists($content))) {
             $filePath = str_replace('file://', '', $content);
-            return LocalFileReference::file($filePath, $passphrase);
+            return InMemory::file($filePath, $passphrase);
         }
 
         return InMemory::plainText((string) $content, $passphrase);
@@ -178,10 +177,75 @@ class Jwt extends Component
         $clockTime = $currentTime !== null ? $currentTime : ($wrapper->getCurrentTime() !== null ? $wrapper->getCurrentTime() : time());
         $clock = new FrozenClock(new \DateTimeImmutable('@' . $clockTime));
         
-        // Add ValidAt constraint
-        // Note: Leeway support in 4.x requires custom constraint or different approach
-        // For now, we'll use ValidAt without explicit leeway
-        $constraints[] = new ValidAt($clock);
+        // Add ValidAt constraint with leeway support
+        $leeway = $wrapper->getLeeway();
+        if ($leeway > 0) {
+            // Create a custom constraint that applies leeway to ValidAt
+            // Leeway logic: for exp we subtract leeway (allow tokens expired within leeway)
+            // for nbf/iat we add leeway (allow tokens not yet valid within leeway)
+            $constraints[] = new class($clock, $leeway) implements \Lcobucci\JWT\Validation\Constraint {
+                private $clock;
+                private $leeway;
+                private $validAt;
+                
+                public function __construct(\Lcobucci\Clock\Clock $clock, int $leeway)
+                {
+                    $this->clock = $clock;
+                    $this->leeway = $leeway;
+                    // Use ValidAt as base, but we'll override the check
+                    $this->validAt = new ValidAt($clock);
+                }
+                
+                public function assert(\Lcobucci\JWT\Token $token): void
+                {
+                    $now = $this->clock->now();
+                    
+                    // Check exp with leeway (exp must be > now - leeway)
+                    if ($token->claims()->has('exp')) {
+                        $exp = $token->claims()->get('exp')->value();
+                        if ($exp instanceof \DateTimeInterface) {
+                            $expThreshold = $now->modify('-' . $this->leeway . ' seconds');
+                            if ($exp <= $expThreshold) {
+                                throw \Lcobucci\JWT\Validation\ConstraintViolation::error(
+                                    'The token is expired',
+                                    $this
+                                );
+                            }
+                        }
+                    }
+                    
+                    // Check nbf with leeway (nbf must be <= now + leeway)
+                    if ($token->claims()->has('nbf')) {
+                        $nbf = $token->claims()->get('nbf')->value();
+                        if ($nbf instanceof \DateTimeInterface) {
+                            $nbfThreshold = $now->modify('+' . $this->leeway . ' seconds');
+                            if ($nbf > $nbfThreshold) {
+                                throw \Lcobucci\JWT\Validation\ConstraintViolation::error(
+                                    'The token cannot be used yet',
+                                    $this
+                                );
+                            }
+                        }
+                    }
+                    
+                    // Check iat with leeway (iat must be <= now + leeway)
+                    if ($token->claims()->has('iat')) {
+                        $iat = $token->claims()->get('iat')->value();
+                        if ($iat instanceof \DateTimeInterface) {
+                            $iatThreshold = $now->modify('+' . $this->leeway . ' seconds');
+                            if ($iat > $iatThreshold) {
+                                throw \Lcobucci\JWT\Validation\ConstraintViolation::error(
+                                    'The token was issued in the future',
+                                    $this
+                                );
+                            }
+                        }
+                    }
+                }
+            };
+        } else {
+            $constraints[] = new ValidAt($clock);
+        }
         
         // Add IssuedBy constraint if issuer is set
         if ($wrapper->getIssuer() !== null) {
@@ -254,11 +318,14 @@ class Jwt extends Component
      * Validate token
      * @param Token|TokenAdapter $token token object
      * @param int|null $currentTime
+     * @param ValidationDataWrapper|null $validationDataWrapper Optional validation data wrapper
      * @return bool
      */
-    public function validateToken($token, $currentTime = null)
+    public function validateToken($token, $currentTime = null, $validationDataWrapper = null)
     {
-        $validationDataWrapper = $this->getValidationData();
+        if ($validationDataWrapper === null) {
+            $validationDataWrapper = $this->getValidationData();
+        }
         if ($currentTime !== null) {
             $validationDataWrapper->setCurrentTime($currentTime);
         }

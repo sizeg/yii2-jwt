@@ -81,13 +81,23 @@ class TokenAdapter
 
     /**
      * Validate token (backward compatibility with 3.x API)
-     * @param mixed $validationData
+     * @param mixed $validationData ValidationDataWrapper or ValidationData object
      * @return bool
      */
     public function validate($validationData)
     {
         if ($this->jwt !== null) {
-            return $this->jwt->validateToken($this, null);
+            // Convert ValidationDataWrapper if needed
+            $wrapper = null;
+            if ($validationData instanceof ValidationDataWrapper) {
+                $wrapper = $validationData;
+            } elseif ($validationData !== null) {
+                // If it's not a ValidationDataWrapper, try to extract from it
+                // This handles backward compatibility with old ValidationData objects
+                // In practice, this should be a ValidationDataWrapper from getValidationData()
+                return false;
+            }
+            return $this->jwt->validateToken($this, null, $wrapper);
         }
         return false;
     }

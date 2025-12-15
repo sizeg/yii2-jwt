@@ -74,6 +74,15 @@ class ValidationDataWrapper
     }
 
     /**
+     * Set leeway
+     * @param int $leeway
+     */
+    public function setLeeway($leeway)
+    {
+        $this->leeway = (int) $leeway;
+    }
+
+    /**
      * Get issuer
      * @return string|null
      */
