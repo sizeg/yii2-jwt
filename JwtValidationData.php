@@ -2,7 +2,6 @@
 
 namespace sizeg\jwt;
 
-use Lcobucci\JWT\ValidationData;
 use yii\base\Component;
 
 /**
@@ -24,26 +23,31 @@ class JwtValidationData extends Component
     public $leeway = 0;
 
     /**
-     * @var ValidationData
+     * @var ValidationDataWrapper
      */
     protected $validationData;
 
     /**
      * ValidationData constructor.
-     * @param ValidationData $validationData
      * @param array $config
      */
     public function __construct($config = [])
     {
-        $this->validationData = new ValidationData($this->currentTime, $this->leeway);
         parent::__construct($config);
     }
 
     /**
-     * @return ValidationData
+     * Get validation data wrapper (backward compatibility)
+     * @return ValidationDataWrapper
      */
     public function getValidationData()
     {
+        if ($this->validationData === null) {
+            $this->validationData = new ValidationDataWrapper();
+            if ($this->currentTime !== null) {
+                $this->validationData->setCurrentTime($this->currentTime);
+            }
+        }
         return $this->validationData;
     }
 }

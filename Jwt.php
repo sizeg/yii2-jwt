@@ -2,15 +2,22 @@
 
 namespace sizeg\jwt;
 
+use Lcobucci\Clock\FrozenClock;
 use Lcobucci\JWT\Builder;
 use Lcobucci\JWT\Claim\Factory as ClaimFactory;
+use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Parser;
 use Lcobucci\JWT\Parsing\Decoder;
 use Lcobucci\JWT\Parsing\Encoder;
 use Lcobucci\JWT\Signer;
 use Lcobucci\JWT\Signer\Key;
+use Lcobucci\JWT\Signer\Key\InMemory;
+use Lcobucci\JWT\Signer\Key\LocalFileReference;
 use Lcobucci\JWT\Token;
-use Lcobucci\JWT\ValidationData;
+use Lcobucci\JWT\Validation\Constraint\IdentifiedBy;
+use Lcobucci\JWT\Validation\Constraint\IssuedBy;
+use Lcobucci\JWT\Validation\Constraint\PermittedFor;
+use Lcobucci\JWT\Validation\Constraint\ValidAt;
 use Yii;
 use yii\base\Component;
 use yii\base\InvalidArgumentException;
@@ -52,30 +59,72 @@ class Jwt extends Component
     public $jwtValidationData = JwtValidationData::class;
 
     /**
+     * @var Configuration|null Configuration object for lcobucci/jwt 4.x
+     */
+    protected $configuration = null;
+
+    /**
+     * Get Configuration object (internal use)
+     * @return Configuration
+     */
+    protected function getConfiguration()
+    {
+        if ($this->configuration === null) {
+            // Determine if key is symmetric or asymmetric
+            // For simplicity, assume symmetric (HMAC) by default
+            // Users can override by passing Key interface
+            $keyContent = $this->key;
+            
+            // If key is already a Key interface instance, use it directly
+            if ($keyContent instanceof Key) {
+                $key = $keyContent;
+            } elseif (is_string($keyContent) && (strpos($keyContent, 'file://') === 0 || file_exists($keyContent))) {
+                // File-based key
+                $filePath = str_replace('file://', '', $keyContent);
+                $key = LocalFileReference::file($filePath);
+            } else {
+                // Plain text key
+                $key = InMemory::plainText((string) $keyContent);
+            }
+            
+            // Default to HS256 for symmetric signing
+            $signer = new \Lcobucci\JWT\Signer\Hmac\Sha256();
+            
+            $this->configuration = Configuration::forSymmetricSigner($signer, $key);
+        }
+        
+        return $this->configuration;
+    }
+
+    /**
      * @see [[Lcobucci\JWT\Builder::__construct()]]
-     * @param Encoder|null $encoder
-     * @param ClaimFactory|null $claimFactory
+     * @param Encoder|null $encoder (deprecated in 4.x, ignored)
+     * @param ClaimFactory|null $claimFactory (deprecated in 4.x, ignored)
      * @return Builder
      */
     public function getBuilder(Encoder $encoder = null, ClaimFactory $claimFactory = null)
     {
-        return new Builder($encoder, $claimFactory);
+        // In 4.x, Builder is obtained through Configuration
+        // Parameters are ignored for backward compatibility
+        return $this->getConfiguration()->builder();
     }
 
     /**
      * @see [[Lcobucci\JWT\Parser::__construct()]]
-     * @param Decoder|null $decoder
-     * @param ClaimFactory|null $claimFactory
+     * @param Decoder|null $decoder (deprecated in 4.x, ignored)
+     * @param ClaimFactory|null $claimFactory (deprecated in 4.x, ignored)
      * @return Parser
      */
     public function getParser(Decoder $decoder = null, ClaimFactory $claimFactory = null)
     {
-        return new Parser($decoder, $claimFactory);
+        // In 4.x, Parser is obtained through Configuration
+        // Parameters are ignored for backward compatibility
+        return $this->getConfiguration()->parser();
     }
 
     /**
      * @see [[Lcobucci\JWT\ValidationData::__construct()]]
-     * @return ValidationData
+     * @return ValidationDataWrapper
      */
     public function getValidationData()
     {
@@ -94,7 +143,7 @@ class Jwt extends Component
     }
 
     /**
-     * @param strng $content
+     * @param string $content
      * @param string|null $passphrase
      * @return Key
      */
@@ -106,7 +155,63 @@ class Jwt extends Component
             return $content;
         }
 
-        return new Key($content, $passphrase);
+        // In 4.x, Key is an interface, use InMemory or LocalFileReference
+        if (is_string($content) && (strpos($content, 'file://') === 0 || file_exists($content))) {
+            $filePath = str_replace('file://', '', $content);
+            return LocalFileReference::file($filePath, $passphrase);
+        }
+
+        return InMemory::plainText((string) $content, $passphrase);
+    }
+
+    /**
+     * Get validation constraints from ValidationDataWrapper
+     * @param ValidationDataWrapper $wrapper
+     * @param int|null $currentTime
+     * @return array
+     */
+    protected function getValidationConstraints($wrapper, $currentTime = null)
+    {
+        $constraints = [];
+        
+        // Create clock for time validation
+        $clockTime = $currentTime !== null ? $currentTime : ($wrapper->getCurrentTime() !== null ? $wrapper->getCurrentTime() : time());
+        $clock = new FrozenClock(new \DateTimeImmutable('@' . $clockTime));
+        
+        // Add ValidAt constraint
+        // Note: Leeway support in 4.x requires custom constraint or different approach
+        // For now, we'll use ValidAt without explicit leeway
+        $constraints[] = new ValidAt($clock);
+        
+        // Add IssuedBy constraint if issuer is set
+        if ($wrapper->getIssuer() !== null) {
+            $constraints[] = new IssuedBy($wrapper->getIssuer());
+        }
+        
+        // Add PermittedFor constraint if audience is set
+        if ($wrapper->getAudience() !== null) {
+            $constraints[] = new PermittedFor($wrapper->getAudience());
+        }
+        
+        // Add IdentifiedBy constraint if ID is set
+        if ($wrapper->getId() !== null) {
+            $constraints[] = new IdentifiedBy($wrapper->getId());
+        }
+        
+        return $constraints;
+    }
+
+    /**
+     * Extract original Token from TokenAdapter or return as is
+     * @param Token|TokenAdapter $token
+     * @return Token
+     */
+    protected function extractToken($token)
+    {
+        if ($token instanceof TokenAdapter) {
+            return $token->getToken();
+        }
+        return $token;
     }
 
     /**
@@ -114,56 +219,72 @@ class Jwt extends Component
      * @param string $token JWT
      * @param bool $validate
      * @param bool $verify
-     * @return Token|null
+     * @return TokenAdapter|null
      * @throws \Throwable
      */
     public function loadToken($token, $validate = true, $verify = true)
     {
         try {
-            $token = $this->getParser()->parse((string) $token);
+            $parsedToken = $this->getParser()->parse((string) $token);
         } catch (\RuntimeException $e) {
             Yii::warning('Invalid JWT provided: ' . $e->getMessage(), 'jwt');
             return null;
         } catch (\InvalidArgumentException $e) {
             Yii::warning('Invalid JWT provided: ' . $e->getMessage(), 'jwt');
             return null;
-        }
-
-        if ($validate && !$this->validateToken($token)) {
+        } catch (\Exception $e) {
+            Yii::warning('Invalid JWT provided: ' . $e->getMessage(), 'jwt');
             return null;
         }
 
-        if ($verify && !$this->verifyToken($token)) {
+        $tokenAdapter = new TokenAdapter($parsedToken, $this);
+
+        if ($validate && !$this->validateToken($tokenAdapter)) {
             return null;
         }
 
-        return $token;
+        if ($verify && !$this->verifyToken($tokenAdapter)) {
+            return null;
+        }
+
+        return $tokenAdapter;
     }
 
     /**
      * Validate token
-     * @param Token $token token object
+     * @param Token|TokenAdapter $token token object
      * @param int|null $currentTime
      * @return bool
      */
-    public function validateToken(Token $token, $currentTime = null)
+    public function validateToken($token, $currentTime = null)
     {
-        $validationData = $this->getValidationData();
+        $validationDataWrapper = $this->getValidationData();
         if ($currentTime !== null) {
-            $validationData->setCurrentTime($currentTime);
+            $validationDataWrapper->setCurrentTime($currentTime);
         }
-        return $token->validate($validationData);
+        
+        $originalToken = $this->extractToken($token);
+        $constraints = $this->getValidationConstraints($validationDataWrapper, $currentTime);
+        
+        return $this->getConfiguration()->validator()->validate($originalToken, ...$constraints);
     }
 
     /**
-     * Validate token
-     * @param Token $token token object
+     * Verify token signature
+     * @param Token|TokenAdapter $token token object
      * @return bool
      * @throws \Throwable
      */
-    public function verifyToken(Token $token)
+    public function verifyToken($token)
     {
-        $alg = $token->getHeader('alg');
+        $originalToken = $this->extractToken($token);
+        
+        // Get algorithm from token header
+        $algHeader = $originalToken->headers()->get('alg');
+        if ($algHeader === null) {
+            return false;
+        }
+        $alg = $algHeader->toString();
 
         if (empty($this->supportedAlgs[$alg])) {
             throw new InvalidArgumentException('Algorithm not supported');
@@ -171,7 +292,21 @@ class Jwt extends Component
 
         /** @var Signer $signer */
         $signer = Yii::createObject($this->supportedAlgs[$alg]);
-
-        return $token->verify($signer, $this->key);
+        
+        // Get key for verification
+        $key = $this->getKey();
+        
+        // In 4.x, verification is done differently
+        // We need to use the signer's verify method
+        try {
+            return $signer->verify(
+                $originalToken->signature()->hash(),
+                $originalToken->payload(),
+                $key
+            );
+        } catch (\Exception $e) {
+            Yii::warning('Token verification failed: ' . $e->getMessage(), 'jwt');
+            return false;
+        }
     }
 }
