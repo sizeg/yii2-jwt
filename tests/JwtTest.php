@@ -49,18 +49,23 @@ class JwtTest extends TestCase
     }
 
     /**
-     * @return Token created token
+     * @return \sizeg\jwt\TokenAdapter created token
      */
     public function createTokenWithSignature()
     {
-        return $this->jwt->getBuilder()->setIssuer(self::ISSUER) // Configures the issuer (iss claim)
-                ->setAudience(self::AUDIENCE) // Configures the audience (aud claim)
-                ->setId(self::ID, true) // Configures the id (jti claim), replicating as a header item
-                ->setIssuedAt(time()) // Configures the time that the token was issue (iat claim)
-                ->setExpiration(time() + 3600) // Configures the expiration time of the token (nbf claim)
-                ->set('uid', 1) // Configures a new claim, called "uid"
-                ->sign($this->getSignerSha256(), $this->jwt->key) // creates a signature using "testing" as key
-                ->getToken(); // Retrieves the generated token
+        $now = new \DateTimeImmutable();
+        $signer = $this->getSignerSha256();
+        $key = $this->jwt->getKey();
+        $token = $this->jwt->getBuilder()->issuedBy(self::ISSUER) // Configures the issuer (iss claim)
+                ->permittedFor(self::AUDIENCE) // Configures the audience (aud claim)
+                ->identifiedBy(self::ID, true) // Configures the id (jti claim), replicating as a header item
+                ->issuedAt($now) // Configures the time that the token was issue (iat claim)
+                ->expiresAt($now->modify('+1 hour')) // Configures the expiration time of the token (exp claim)
+                ->withClaim('uid', 1) // Configures a new claim, called "uid"
+                ->getToken($signer, $key); // Retrieves the generated token with signature
+        
+        // Wrap in TokenAdapter for backward compatibility
+        return new \sizeg\jwt\TokenAdapter($token, $this->jwt);
     }
     
     /**
@@ -82,7 +87,9 @@ class JwtTest extends TestCase
     {
         $token = $this->createTokenWithSignature();
         $data = $this->getValidationData();
-        $is_verify = $token->verify($this->getSignerSha256(), $this->jwt->key);
+        $signer = $this->getSignerSha256();
+        $key = $this->jwt->getKey();
+        $is_verify = $token->verify($signer, $key);
         $is_valid = $token->validate($data); // true, because validation information is equals to data contained on the token
         $this->assertTrue($is_verify && $is_valid);
     }
@@ -95,7 +102,9 @@ class JwtTest extends TestCase
         $token = $this->createTokenWithSignature();
         $data = $this->getValidationData();
         $data->setCurrentTime(time() + 4000); // changing the validation time to future
-        $is_verify = $token->verify($this->getSignerSha256(), $this->jwt->key);
+        $signer = $this->getSignerSha256();
+        $key = $this->jwt->getKey();
+        $is_verify = $token->verify($signer, $key);
         $is_valid = $token->validate($data); // false, because token is expired since current time is greater than exp
         $this->assertFalse($is_verify && $is_valid);
     }

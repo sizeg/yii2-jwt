@@ -12,8 +12,9 @@
     ],
     "license": "BSD-3-Clause",
     "require": {
-        "php": ">=5.6.0",
-        "lcobucci/jwt": "~3.3.0",
+        "php": ">=8.1",
+        "lcobucci/jwt": "~5.0",
+        "lcobucci/clock": "^2.0",
         "yiisoft/yii2": "~2.0.0"
     },
 	"require-dev": {
