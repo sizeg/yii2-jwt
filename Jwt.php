@@ -16,6 +16,7 @@ use Lcobucci\JWT\Token;
 use Lcobucci\JWT\Validation\Constraint\IdentifiedBy;
 use Lcobucci\JWT\Validation\Constraint\IssuedBy;
 use Lcobucci\JWT\Validation\Constraint\PermittedFor;
+use Lcobucci\JWT\Validation\Constraint\SignedWith;
 use Lcobucci\JWT\Validation\Constraint\ValidAt;
 use Yii;
 use yii\base\Component;
@@ -363,14 +364,14 @@ class Jwt extends Component
         // Get key for verification
         $key = $this->getKey();
         
-        // In 4.x, verification is done differently
-        // We need to use the signer's verify method
+        // In 4.x/5.x, verification is done using SignedWith constraint
         try {
-            return $signer->verify(
-                $originalToken->signature()->hash(),
-                $originalToken->payload(),
-                $key
-            );
+            $constraint = new SignedWith($signer, $key);
+            $constraint->assert($originalToken);
+            return true;
+        } catch (\Lcobucci\JWT\Validation\ConstraintViolation $e) {
+            Yii::warning('Token verification failed: ' . $e->getMessage(), 'jwt');
+            return false;
         } catch (\Exception $e) {
             Yii::warning('Token verification failed: ' . $e->getMessage(), 'jwt');
             return false;

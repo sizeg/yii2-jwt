@@ -49,20 +49,23 @@ class JwtTest extends TestCase
     }
 
     /**
-     * @return Token created token
+     * @return \sizeg\jwt\TokenAdapter created token
      */
     public function createTokenWithSignature()
     {
-        $time = time();
+        $now = new \DateTimeImmutable();
         $signer = $this->getSignerSha256();
         $key = $this->jwt->getKey();
-        return $this->jwt->getBuilder()->issuedBy(self::ISSUER) // Configures the issuer (iss claim)
+        $token = $this->jwt->getBuilder()->issuedBy(self::ISSUER) // Configures the issuer (iss claim)
                 ->permittedFor(self::AUDIENCE) // Configures the audience (aud claim)
                 ->identifiedBy(self::ID, true) // Configures the id (jti claim), replicating as a header item
-                ->issuedAt($time) // Configures the time that the token was issue (iat claim)
-                ->expiresAt($time + 3600) // Configures the expiration time of the token (exp claim)
+                ->issuedAt($now) // Configures the time that the token was issue (iat claim)
+                ->expiresAt($now->modify('+1 hour')) // Configures the expiration time of the token (exp claim)
                 ->withClaim('uid', 1) // Configures a new claim, called "uid"
                 ->getToken($signer, $key); // Retrieves the generated token with signature
+        
+        // Wrap in TokenAdapter for backward compatibility
+        return new \sizeg\jwt\TokenAdapter($token, $this->jwt);
     }
     
     /**
